@@ -19,6 +19,7 @@ function Auth(){
 
 export default function App(){
   const [session,setSession]=useState(null),[ready,setReady]=useState(false),[profile,setProfile]=useState(null),[mode,setMode]=useState('customer')
+  const [isAdmin,setIsAdmin]=useState(false),[dbg,setDbg]=useState('')
   useEffect(()=>{
     if(!configured)return
     supabase.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)})
@@ -26,19 +27,23 @@ export default function App(){
     return()=>subscription.unsubscribe()
   },[])
   useEffect(()=>{
-    if(!session){setProfile(null);return}
-    supabase.from('profiles').select('*').eq('id',session.user.id).single().then(({data})=>setProfile(data))
+    if(!session){setProfile(null);setIsAdmin(false);return}
+    setDbg('')
+    supabase.from('profiles').select('*').eq('id',session.user.id).maybeSingle()
+      .then(({data,error})=>{setProfile(data);if(error)setDbg('Profile error: '+error.message);else if(!data)setDbg('No profile row found for this account.')})
+    supabase.rpc('is_admin').then(({data,error})=>{setIsAdmin(data===true);if(error)setDbg('Admin check error: '+error.message)})
   },[session])
   if(!configured)return <Setup/>
   if(!ready)return <p className="pad mute">Loading…</p>
   if(!session)return <Auth/>
-  const uid=session.user.id, modes=['customer','provider',...(profile?.role==='admin'?['admin']:[])]
+  const uid=session.user.id, modes=['customer','provider',...(isAdmin?['admin']:[])]
   return <div className="shell">
     <header><b className="logo">Servo</b>
       <div className="tabs">{modes.map(m=><button key={m} className={mode===m?'on':''} onClick={()=>setMode(m)}>{m[0].toUpperCase()+m.slice(1)}</button>)}</div>
       <button className="pill" onClick={()=>supabase.auth.signOut()}>Sign out</button></header>
+    <p className="mute" style={{padding:'0 16px',margin:'0 0 8px'}}>{session.user.email} · {isAdmin?'admin':'not admin'}{dbg&&<span className="err"> · {dbg}</span>}</p>
     {mode==='customer'&&<Customer uid={uid}/>}
     {mode==='provider'&&<Provider uid={uid} profile={profile}/>}
-    {mode==='admin'&&<Admin/>}
+    {mode==='admin'&&isAdmin&&<Admin/>}
   </div>
 }
